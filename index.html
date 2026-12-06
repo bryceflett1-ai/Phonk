@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DRIFT PHONK // 142 BPM SYNTH ENGINE</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  body {
+    margin: 0; background: #09090b; color: #f4f4f5;
+    font-family: 'Courier New', Courier, monospace;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 20px; min-height: 100vh;
+  }
+  .console {
+    width: 100%; max-width: 760px; background: #121216;
+    border: 2px solid #dc2626; border-radius: 8px; padding: 20px;
+    box-shadow: 0 0 30px rgba(220, 38, 38, 0.25);
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid #27272a; padding-bottom: 14px; margin-bottom: 18px;
+    flex-wrap: wrap; gap: 10px;
+  }
+  h1 { margin: 0; font-size: 1.25rem; color: #ef4444; letter-spacing: 2px; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button {
+    background: #1f1f23; color: #fff; border: 1px solid #3f3f46;
+    padding: 10px 16px; font-family: inherit; font-weight: bold;
+    cursor: pointer; border-radius: 4px; transition: 0.12s;
+  }
+  button:hover { border-color: #ef4444; }
+  button.play-btn { background: #dc2626; border-color: #ef4444; }
+  button.play-btn.active { background: #16a34a; border-color: #22c55e; }
+  button.export-btn { background: #2563eb; border-color: #3b82f6; }
+  .sliders {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px; margin-bottom: 20px; background: #18181d; padding: 12px; border-radius: 6px;
+  }
+  .slider-box { display: flex; flex-direction: column; font-size: 0.8rem; color: #a1a1aa; }
+  .slider-box span { color: #f4f4f5; font-weight: bold; }
+  input[type="range"] { accent-color: #ef4444; margin-top: 6px; cursor: pointer; }
+  .track-row {
+    display: grid; grid-template-columns: 110px repeat(16, 1fr);
+    gap: 4px; align-items: center; margin-bottom: 8px;
+  }
+  .track-label {
+    font-size: 0.78rem; font-weight: bold; color: #e4e4e7;
+    display: flex; justify-content: space-between; padding-right: 6px;
+  }
+  .step {
+    aspect-ratio: 1; background: #1c1c22; border: 1px solid #2e2e36;
+    border-radius: 3px; cursor: pointer; transition: 0.08s;
+  }
+  .step:nth-child(4n+2) { border-left: 2px solid #52525b; }
+  .step.on { background: #dc2626; border-color: #f87171; box-shadow: 0 0 8px rgba(239,68,68,0.6); }
+  .step.cowbell.on { background: #f59e0b; border-color: #fbbf24; box-shadow: 0 0 8px rgba(245,158,11,0.6); }
+  .step.bass.on { background: #8b5cf6; border-color: #a78bfa; box-shadow: 0 0 8px rgba(139,92,246,0.6); }
+  .step.hat.on { background: #06b6d4; border-color: #22d3ee; }
+  .step.current { outline: 2px solid #ffffff; transform: scale(1.08); }
+  .status { margin-top: 12px; font-size: 0.8rem; color: #71717a; text-align: right; }
+</style>
+</head>
+<body>
+
+<div class="console">
+  <header>
+    <h1>// DRIFT PHONK 808 ENGINE</h1>
+    <div class="controls">
+      <button id="playBtn" class="play-btn">▶ PLAY</button>
+      <button id="presetBtn">LOAD DRIFT PATTERN</button>
+      <button id="clearBtn">CLEAR</button>
+      <button id="exportBtn" class="export-btn">⬇ EXPORT WAV</button>
+    </div>
+  </header>
+
+  <div class="sliders">
+    <div class="slider-box">
+      <div>TEMPO: <span id="bpmVal">142</span> BPM</div>
+      <input type="range" id="bpmSlider" min="115" max="165" value="142">
+    </div>
+    <div class="slider-box">
+      <div>808 DISTORTION: <span id="distVal">65</span>%</div>
+      <input type="range" id="distSlider" min="0" max="100" value="65">
+    </div>
+    <div class="slider-box">
+      <div>COWBELL TUNE: <span id="pitchVal">0</span> ST</div>
+      <input type="range" id="pitchSlider" min="-5" max="5" value="0">
+    </div>
+  </div>
+
+  <div id="grid"></div>
+  <div class="status" id="status">F MINOR // READY — CLICK STEPS TO EDIT</div>
+</div>
+
+<script>
+// F Minor Drift Phonk Frequencies (Hz)
+const COWBELL_NOTES = [
+  698.46, 0, 830.61, 698.46, 1046.50, 0, 1108.73, 1046.50,
+  830.61, 0, 698.46, 830.61, 1046.50, 830.61, 698.46, 622.25
+]; // F5, Ab5, C6, Db6, Eb5
+const BASS_NOTES = [
+  43.65, 0, 0, 43.65, 0, 0, 46.25, 0,
+  43.65, 0, 0, 43.65, 0, 55.44, 0, 51.91
+]; // F1, F#1, Db2, C2
+
+const TRACKS = [
+  { id: 'cowbell', name: 'COWBELL', cls: 'cowbell' },
+  { id: 'bass',    name: '808 SUB', cls: 'bass' },
+  { id: 'kick',    name: 'KICK',    cls: 'kick' },
+  { id: 'snare',   name: 'SNARE',   cls: 'snare' },
+  { id: 'hat',     name: 'HI-HAT',  cls: 'hat' }
+];
+
+let pattern = {
+  cowbell:,
+  bass:,
+  kick:,
+  snare:,
+  hat:     [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1]
+};
+
+let audioCtx = null;
+let isPlaying = false;
+let currentStep = 0;
+let timerId = null;
+
+// Build Sequencer UI
+const gridEl = document.getElementById('grid');
+TRACKS.forEach(t => {
+  const row = document.createElement('div');
+  row.className = 'track-row';
+  const label = document.createElement('div');
+  label.className = 'track-label';
+  label.textContent = t.name;
+  row.appendChild(label);
+
+  for (let i = 0; i < 16; i++) {
+    const cell = document.createElement('div');
+    cell.className = `step ${t.cls}` + (pattern[t.id][i] ? ' on' : '');
+    cell.dataset.track = t.id;
+    cell.dataset.step = i;
+    cell.onclick = () => {
+      pattern[t.id][i] = pattern[t.id][i] ? 0 : 1;
+      cell.classList.toggle('on', !!pattern[t.id][i]);
+    };
+    row.appendChild(cell);
+  }
+  gridEl.appendChild(row);
+});
+
+function makeDistortionCurve(amount) {
+  const k = amount * 2.5;
+  const n = 44100;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+  }
+  return curve;
+}
+
+// Synthesize Phonk Instruments on any AudioContext (Live or Offline WAV Export)
+function triggerStep(ctx, dest, step, time, distAmount, pitchShift) {
+  const shiftMult = Math.pow(2, pitchShift / 12);
+
+  // 1. Classic TR-808 Metallic Cowbell (Dual Square + Bandpass)
+  if (pattern.cowbell[step]) {
+    const baseFreq = (COWBELL_NOTES[step] || 698.46) * shiftMult;
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc1.type = 'square';
+    osc2.type = 'square';
+    osc1.frequency.setValueAtTime(baseFreq, time);
+    osc2.frequency.setValueAtTime(baseFreq * 1.48, time);
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(baseFreq * 1.3, time);
+    filter.Q.setValueAtTime(2.5, time);
+
+    gain.gain.setValueAtTime(0.32, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.22);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+
+    osc1.start(time); osc2.start(time);
+    osc1.stop(time + 0.23); osc2.stop(time + 0.23);
+  }
+
+  // 2. Distorted Drift 808 Bass
+  if (pattern.bass[step]) {
+    const freq = (BASS_NOTES[step] || 43.65) * shiftMult;
+    const osc = ctx.createOscillator();
+    const shaper = ctx.createWaveShaper();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * 1.3, time);
+    osc.frequency.exponentialRampToValueAtTime(freq, time + 0.04);
+
+    shaper.curve = makeDistortionCurve(distAmount);
+    shaper.oversample = '2x';
+
+    gain.gain.setValueAtTime(0.65, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.36);
+
+    osc.connect(shaper);
+    shaper.connect(gain);
+    gain.connect(dest);
+
+    osc.start(time);
+    osc.stop(time + 0.38);
+  }
+
+  // 3. Punchy Kick
+  if (pattern.kick[step]) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(140, time);
+    osc.frequency.exponentialRampToValueAtTime(38, time + 0.09);
+
+    gain.gain.setValueAtTime(0.85, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(time);
+    osc.stop(time + 0.19);
+  }
+
+  // 4. Memphis Crisp Snare
+  if (pattern.snare[step]) {
+    const bufferSize = ctx.sampleRate * 0.16;
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 900;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.45, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    noise.start(time);
+  }
+
+  // 5. Rolling Trap Hi-Hat (Double-time roll on steps 14 & 15)
+  if (pattern.hat[step]) {
+    const hits = (step === 14 || step === 15) ? 2 : 1;
+    for (let h = 0; h < hits; h++) {
+      const hitTime = time + (h * 0.05);
+      const bufferSize = ctx.sampleRate * 0.045;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 6500;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.18, hitTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, hitTime + 0.045);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(dest);
+      noise.start(hitTime);
+    }
+  }
+}
+function tick() {
+  const bpm = +document.getElementById('bpmSlider').value;
+
+const dist = +document.getElementById('distSlider').value;
+const pitch = +document.getElementById('pitchSlider').value;
+document.querySelectorAll('.step').forEach(el => {
+el.classList.toggle('current', +el.dataset.step === currentStep);
+});
+triggerStep(audioCtx, audioCtx.destination, currentStep, audioCtx.currentTime, dist, pitch);
+currentStep = (currentStep + 1) % 16;
+const stepMs = (60 / bpm / 4) * 1000;
+timerId = setTimeout(tick, stepMs);
+}
+// Controls
+const playBtn = document.getElementById('playBtn');
+playBtn.onclick = () => {
+if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+if (audioCtx.state === 'suspended') audioCtx.resume();
+isPlaying = !isPlaying;
+if (isPlaying) {
+playBtn.textContent = '⏹ STOP';
+playBtn.classList.add('active');
+currentStep = 0;
+tick();
+} else {
+playBtn.textContent = '▶ PLAY';
+playBtn.classList.remove('active');
+clearTimeout(timerId);
+document.querySelectorAll('.step').forEach(el => el.classList.remove('current'));
+}
+};
+document.getElementById('bpmSlider').oninput = e => document.getElementById('bpmVal').textContent = e.target.value;
+document.getElementById('distSlider').oninput = e => document.getElementById('distVal').textContent = e.target.value;
+document.getElementById('pitchSlider').oninput = e => document.getElementById('pitchVal').textContent = e.target.value;
+document.getElementById('clearBtn').onclick = () => {
+TRACKS.forEach(t => pattern[t.id].fill(0));
+document.querySelectorAll('.step').forEach(el => el.classList.remove('on'));
+};
+document.getElementById('presetBtn').onclick = () => {
+pattern = {
+cowbell:,
+bass:,
+kick:,
+snare:,
+hat:     [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1]
+};
+document.querySelectorAll('.step').forEach(el => {
+el.classList.toggle('on', !!pattern[el.dataset.track][+el.dataset.step]);
+});
+};
+// Render 4-Bar Loop to Downloadable WAV File
+document.getElementById('exportBtn').onclick = async () => {
+const status = document.getElementById('status');
+status.textContent = 'RENDERING 4-BAR WAV...';
+const bpm = +document.getElementById('bpmSlider').value;
+const dist = +document.getElementById('distSlider').value;
+const pitch = +document.getElementById('pitchSlider').value;
+const stepSec = 60 / bpm / 4;
+const totalSteps = 64; // 4 bars
+const duration = totalSteps * stepSec + 0.5;
+const sampleRate = 44100;
+const offlineCtx = new OfflineAudioContext(1, Math.ceil(duration * sampleRate), sampleRate);
+for (let s = 0; s < totalSteps; s++) {
+triggerStep(offlineCtx, offlineCtx.destination, s % 16, s * stepSec, dist, pitch);
+}
+const rendered = await offlineCtx.startRendering();
+const wavBlob = audioBufferToWav(rendered);
+const url = URL.createObjectURL(wavBlob);
+const a = document.createElement('a');
+a.href = url;
+a.download = drift_phonk_${bpm}bpm.wav;
+a.click();
+status.textContent = EXPORTED drift_phonk_${bpm}bpm.wav;
+};
+function audioBufferToWav(buffer) {
+const samples = buffer.getChannelData(0);
+const dataLen = samples.length * 2;
+const ab = new ArrayBuffer(44 + dataLen);
+const view = new DataView(ab);
+const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+writeStr(0, 'RIFF');
+view.setUint32(4, 36 + dataLen, true);
+writeStr(8, 'WAVE');
+writeStr(12, 'fmt ');
+view.setUint32(16, 16, true);
+view.setUint16(20, 1, true);
+view.setUint16(22, 1, true);
+view.setUint32(24, buffer.sampleRate, true);
+view.setUint32(28, buffer.sampleRate * 2, true);
+view.setUint16(32, 2, true);
+view.setUint16(34, 16, true);
+writeStr(36, 'data');
+view.setUint32(40, dataLen, true);
+let offset = 44;
+for (let i = 0; i < samples.length; i++, offset += 2) {
+const s = Math.max(-1, Math.min(1, samples[i]));
+view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+}
+return new Blob([ab], { type: 'audio/wav' });
+}  return new Blob([ab], { type: 'audio/wav' });
+}
+</script>
+</body>
+</html>
